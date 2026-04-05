@@ -1,64 +1,119 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useState, useCallback } from "react";
+import { Sidebar } from "@/components/sidebar/sidebar";
+import { MobileSidebar } from "@/components/sidebar/mobile-sidebar";
+import { ChatWindow } from "@/components/chat/chat-window";
+import { useChat } from "@/hooks/use-chat";
+import { useThreads } from "@/hooks/use-threads";
+import { useFileUpload } from "@/hooks/use-file-upload";
+
+export default function HomePage() {
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const { threads, isLoading, addThread, removeThread, fetchThreads } =
+    useThreads();
+  const { messages, isStreaming, sendMessage, clearMessages } = useChat(
+    activeThreadId,
+    fetchThreads // refresh thread list after streaming (picks up auto-generated titles)
+  );
+  const { files, addFiles, removeFile, clearFiles } =
+    useFileUpload(activeThreadId);
+
+  const handleNewChat = useCallback(() => {
+    setActiveThreadId(null);
+    clearMessages();
+    clearFiles();
+  }, [clearMessages, clearFiles]);
+
+  const handleSelectThread = useCallback(
+    (threadId: string) => {
+      setActiveThreadId(threadId);
+      // Messages are now loaded automatically by use-chat when threadId changes
+      clearFiles();
+    },
+    [clearFiles]
+  );
+
+  const handleDeleteThread = useCallback(
+    async (threadId: string) => {
+      await removeThread(threadId);
+      if (activeThreadId === threadId) {
+        setActiveThreadId(null);
+        clearMessages();
+      }
+    },
+    [removeThread, activeThreadId, clearMessages]
+  );
+
+  const handleSend = useCallback(
+    async (message: string) => {
+      let targetThreadId = activeThreadId;
+
+      // Create a thread first if there's none active
+      if (!targetThreadId) {
+        const newThread = await addThread();
+        if (newThread) {
+          targetThreadId = newThread.id;
+          setActiveThreadId(newThread.id);
+        } else {
+          return; // Failed to create thread
+        }
+      }
+
+      // Pass the thread ID directly to avoid React state timing issues
+      sendMessage(message, targetThreadId);
+    },
+    [activeThreadId, addThread, sendMessage]
+  );
+
+  const handleFilesSelected = useCallback(
+    (fileList: FileList) => {
+      addFiles(fileList);
+    },
+    [addFiles]
+  );
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="relative flex h-screen overflow-hidden">
+      {/* Desktop Sidebar — glass panel */}
+      <aside className="z-30 hidden w-70 shrink-0 lg:block">
+        <Sidebar
+          threads={threads}
+          activeThreadId={activeThreadId}
+          isLoading={isLoading}
+          onNewChat={handleNewChat}
+          onSelectThread={handleSelectThread}
+          onDeleteThread={handleDeleteThread}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+      </aside>
+
+      {/* Main Chat Area */}
+      <main className="relative z-10 flex flex-1 flex-col overflow-hidden">
+        {/* Mobile Header — glassmorphism bar */}
+        <header className="flex items-center gap-3 border-b border-white/6 bg-background/60 px-4 py-3 backdrop-blur-2xl lg:hidden">
+          <MobileSidebar
+            threads={threads}
+            activeThreadId={activeThreadId}
+            isLoading={isLoading}
+            onNewChat={handleNewChat}
+            onSelectThread={handleSelectThread}
+            onDeleteThread={handleDeleteThread}
+          />
+          <span className="bg-gradient-to-r from-[#8B5CF6] to-[#6366F1] bg-clip-text text-sm font-bold tracking-tight text-transparent">
+            VioletAI
+          </span>
+        </header>
+
+        {/* Chat Window */}
+        <ChatWindow
+          messages={messages}
+          isStreaming={isStreaming}
+          onSend={handleSend}
+          files={files}
+          onFilesSelected={handleFilesSelected}
+          onRemoveFile={removeFile}
+          threadId={activeThreadId}
+        />
       </main>
     </div>
   );
